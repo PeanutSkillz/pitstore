@@ -1,6 +1,6 @@
 {
   "name": "pitstore",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "App dashboard and app store for Cockpit, compatible with the CasaOS AppStore catalog format",
   "type": "module",
   "private": true,

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+### Added
+
+- Dashboard: one tile per detected GPU next to CPU, memory and disk, with
+  utilisation, memory and temperature. NVIDIA cards are read with `nvidia-smi`
+  (fixed argv, no privileges), AMD cards from amdgpu sysfs. Without a GPU or
+  driver no tile is shown.
+
+### Changed
+
+- Dashboard: summary values wrap in narrow tiles instead of overflowing.
+- README: supported systems and what to expect on other distributions.
+- Dependabot: monthly schedule, no major updates, PatternFly patch releases only.
+
 ## [0.1.0] - 2026-10-30
 
 ### Added
@@ -68,5 +83,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Page sections had no side padding and cards no border, and wide screens
   kept an empty sidebar column (mismatched PatternFly packages).
 
-[Unreleased]: https://github.com/PeanutSkillz/pitstore/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/PeanutSkillz/pitstore/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/PeanutSkillz/pitstore/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/PeanutSkillz/pitstore/releases/tag/v0.1.0
