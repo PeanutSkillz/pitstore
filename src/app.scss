@@ -109,7 +109,14 @@
 .pitstore-summary-value {
     margin-block-end: var(--pf-t--global--spacer--xs);
     font-size: var(--pf-t--global--font--size--lg);
-    white-space: nowrap;
+    overflow-wrap: anywhere; /* wrap in narrow tiles instead of a scrollbar */
+}
+
+.pitstore-summary-detail {
+    margin-block-start: var(--pf-t--global--spacer--xs);
+    font-size: var(--pf-t--global--font--size--sm);
+    color: var(--pf-t--global--text--color--subtle);
+    overflow-wrap: anywhere;
 }
 
 .pitstore-app-source {

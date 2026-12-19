@@ -3,7 +3,8 @@
 import QUnit from 'qunit';
 
 import {
-    cpuPercent, formatBytes, formatUptime, parseDf, parseMeminfo, parseProcStat, parseUptime,
+    cpuPercent, formatBytes, formatGpu, formatGpuDetail, formatUptime, parseAmdgpu, parseDf, parseMeminfo, parseNvidiaSmi,
+    parseProcStat, parseUptime,
 } from '../../src/lib/system';
 
 QUnit.module('system summary', () => {
@@ -33,5 +34,30 @@ QUnit.module('system summary', () => {
         assert.equal(formatBytes(512), '512 B');
         assert.equal(formatBytes(1536), '1.5 KiB');
         assert.equal(formatBytes(20 * 1024 ** 3), '20 GiB');
+    });
+
+    QUnit.test('nvidia-smi', assert => {
+        const g = parseNvidiaSmi('0, Tesla P40, 37, 14941, 23040, 47\n1, NVIDIA GeForce, [N/A], 10, 8192, [N/A]\n\n');
+        assert.equal(g.length, 2);
+        assert.deepEqual(g[0], {
+            id: 'nvidia0', name: 'Tesla P40', util: 37, memUsed: 14941 * 1024 ** 2, memTotal: 23040 * 1024 ** 2, temp: 47,
+        });
+        assert.equal(g[1].util, null);
+        assert.equal(g[1].temp, null);
+        assert.equal(formatGpu(g[0]), '37 %');
+        assert.equal(formatGpuDetail(g[0]), '15 GiB / 23 GiB · 47 °C');
+        assert.equal(formatGpu(g[1]), '');
+        assert.equal(formatGpuDetail(g[1]), '10 MiB / 8.0 GiB');
+        assert.deepEqual(parseNvidiaSmi(''), []);
+    });
+
+    QUnit.test('amdgpu sysfs', assert => {
+        const g = parseAmdgpu('card1', '5\n', '16531456\n', '2147483648\n', '45000\n');
+        assert.deepEqual(g, { id: 'amdgpu-card1', name: 'AMD Radeon', util: 5, memUsed: 16531456, memTotal: 2147483648, temp: 45 });
+        assert.equal(formatGpu(g), '5 %');
+        assert.equal(formatGpuDetail(g), '16 MiB / 2.0 GiB · 45 °C');
+        const bare = parseAmdgpu('card2', null, null, null, null);
+        assert.equal(formatGpu(bare), '');
+        assert.equal(formatGpuDetail(bare), '');
     });
 });

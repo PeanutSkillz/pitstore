@@ -29,7 +29,8 @@ import {
 import { parseSourceUrl, type SourceUrl } from '../lib/catalog/validate';
 import type { Backend } from '../lib/install';
 import {
-    cpuPercent, formatBytes, formatUptime, parseDf, parseMeminfo, parseProcStat, parseUptime, type CpuSample,
+    cpuPercent, formatBytes, formatGpu, formatGpuDetail, formatUptime, NVIDIA_SMI_ARGV, parseAmdgpu, parseDf, parseMeminfo,
+    parseNvidiaSmi, parseProcStat, parseUptime, type CpuSample, type GpuInfo,
 } from '../lib/system';
 
 const _ = cockpit.gettext;
@@ -41,6 +42,7 @@ interface Summary {
     memory: { total: number; used: number } | null;
     disk: { size: number; used: number; mount: string } | null;
     uptime: number | null;
+    gpus: GpuInfo[];
 }
 
 async function readText(path: string): Promise<string> {
@@ -50,6 +52,48 @@ async function readText(path: string): Promise<string> {
     } finally {
         file.close();
     }
+}
+
+async function readOptional(path: string): Promise<string | null> {
+    try {
+        const text = await readText(path);
+        return text === '' ? null : text;
+    } catch {
+        return null;
+    }
+}
+
+/* NVIDIA via nvidia-smi (fixed argv, no root); absent tool or driver -> no tiles. */
+async function nvidiaGpus(): Promise<GpuInfo[]> {
+    try {
+        return parseNvidiaSmi(await cockpit.spawn(NVIDIA_SMI_ARGV, { err: 'ignore' }));
+    } catch {
+        return [];
+    }
+}
+
+/* AMD via amdgpu sysfs; checks a fixed range of DRM cards. */
+async function amdGpus(): Promise<GpuInfo[]> {
+    const found: GpuInfo[] = [];
+    for (let n = 0; n < 8; n++) {
+        const card = `card${n}`;
+        const dev = `/sys/class/drm/${card}/device`;
+        const uevent = await readOptional(`${dev}/uevent`);
+        if (!uevent || !/^DRIVER=amdgpu$/m.test(uevent))
+            continue;
+        let temp: string | null = null;
+        try {
+            const hwmon = (await cockpit.spawn(['ls', `${dev}/hwmon`], { err: 'ignore' })).split('\n')[0].trim();
+            if (/^hwmon\d+$/.test(hwmon))
+                temp = await readOptional(`${dev}/hwmon/${hwmon}/temp1_input`);
+        } catch { /* no sensor */ }
+        found.push(parseAmdgpu(card,
+                               await readOptional(`${dev}/gpu_busy_percent`),
+                               await readOptional(`${dev}/mem_info_vram_used`),
+                               await readOptional(`${dev}/mem_info_vram_total`),
+                               temp));
+    }
+    return found;
 }
 
 /* Calls fn now and then every `ms` while the page is visible. */
@@ -65,7 +109,7 @@ function usePolling(fn: () => void, ms: number) {
 }
 
 const SystemSummary = () => {
-    const [summary, setSummary] = useState<Summary>({ cpu: null, memory: null, disk: null, uptime: null });
+    const [summary, setSummary] = useState<Summary>({ cpu: null, memory: null, disk: null, uptime: null, gpus: [] });
     // CPU usage needs the previous /proc/stat sample
     const lastCpu = useRef<CpuSample | null>(null);
 
@@ -79,10 +123,11 @@ const SystemSummary = () => {
                     .catch(() => null),
             readText('/proc/uptime').then(parseUptime)
                     .catch(() => null),
-        ]).then(([cpu, memory, disk, uptime]) => {
+            Promise.all([nvidiaGpus(), amdGpus()]).then(([a, b]) => [...a, ...b]),
+        ]).then(([cpu, memory, disk, uptime, gpus]) => {
             const prev = lastCpu.current;
             lastCpu.current = cpu;
-            setSummary({ cpu: prev && cpu ? cpuPercent(prev, cpu) : null, memory, disk, uptime });
+            setSummary({ cpu: prev && cpu ? cpuPercent(prev, cpu) : null, memory, disk, uptime, gpus });
         });
     }, []);
     usePolling(refresh, SYSTEM_REFRESH_MS);
@@ -115,6 +160,14 @@ const SystemSummary = () => {
             text: summary.disk ? `${formatBytes(summary.disk.used)} / ${formatBytes(summary.disk.size)}` : '',
             page: '/storage',
         },
+        ...summary.gpus.map(g => ({
+            id: `gpu-${g.id}`,
+            title: cockpit.format(_("GPU $0"), g.name),
+            value: g.util ?? 0,
+            text: formatGpu(g),
+            detail: formatGpuDetail(g),
+            page: '/system',
+        })),
     ];
 
     return (
@@ -135,6 +188,8 @@ const SystemSummary = () => {
                                         aria-label={t.title} measureLocation="none"
                                         variant={t.value > 90 ? 'danger' : t.value > 75 ? 'warning' : undefined}
                                     />
+                                    {'detail' in t && t.detail &&
+                                        <div className="pitstore-summary-detail">{t.detail}</div>}
                                 </>
                             )}
                     </CardBody>

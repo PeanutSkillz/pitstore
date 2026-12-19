@@ -63,3 +63,76 @@ export function formatBytes(bytes: number): string {
     }
     return `${v >= 10 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
 }
+
+/* One GPU tile on the Dashboard. Fields are null when the driver does not report them. */
+export interface GpuInfo {
+    id: string;
+    name: string;
+    util: number | null; // percent
+    memUsed: number | null; // bytes
+    memTotal: number | null; // bytes
+    temp: number | null; // degrees Celsius
+}
+
+export const NVIDIA_SMI_ARGV = [
+    'nvidia-smi',
+    '--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu',
+    '--format=csv,noheader,nounits',
+];
+
+function num(s: string | undefined): number | null {
+    if (s === undefined)
+        return null;
+    const v = Number(s.trim());
+    return s.trim() !== '' && Number.isFinite(v) ? v : null; // "[N/A]" and friends -> null
+}
+
+/* Output of NVIDIA_SMI_ARGV: one line per GPU, memory in MiB. */
+export function parseNvidiaSmi(text: string): GpuInfo[] {
+    const MiB = 1024 * 1024;
+    return text.split('\n')
+            .map(l => l.trim())
+            .filter(l => l !== '')
+            .map(l => {
+                const [index, name, util, used, total, temp] = l.split(',').map(s => s.trim());
+                const u = num(used);
+                const t = num(total);
+                return {
+                    id: `nvidia${index}`,
+                    name: name || 'NVIDIA GPU',
+                    util: num(util),
+                    memUsed: u === null ? null : u * MiB,
+                    memTotal: t === null ? null : t * MiB,
+                    temp: num(temp),
+                };
+            });
+}
+
+/* amdgpu sysfs: gpu_busy_percent, mem_info_vram_{used,total} (bytes), hwmon temp1_input (millidegrees). */
+export function parseAmdgpu(card: string, busy: string | null, vramUsed: string | null,
+    vramTotal: string | null, tempMilli: string | null): GpuInfo {
+    const t = num(tempMilli ?? undefined);
+    return {
+        id: `amdgpu-${card}`,
+        name: 'AMD Radeon',
+        util: num(busy ?? undefined),
+        memUsed: num(vramUsed ?? undefined),
+        memTotal: num(vramTotal ?? undefined),
+        temp: t === null ? null : Math.round(t / 1000),
+    };
+}
+
+/* Main tile line: utilisation. */
+export function formatGpu(g: GpuInfo): string {
+    return g.util === null ? '' : `${g.util.toFixed(0)} %`;
+}
+
+/* Second, smaller tile line: memory and temperature. */
+export function formatGpuDetail(g: GpuInfo): string {
+    const parts: string[] = [];
+    if (g.memUsed !== null && g.memTotal !== null)
+        parts.push(`${formatBytes(g.memUsed)} / ${formatBytes(g.memTotal)}`);
+    if (g.temp !== null)
+        parts.push(`${g.temp.toFixed(0)} °C`);
+    return parts.join(' · ');
+}
